@@ -1,0 +1,37 @@
+name: trial
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  full:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with: {python-version: '3.12'}
+      - run: python -m pip install -q pytest
+      - run: mkdir trial-action && cp -R action action.yml pyproject.toml unnoticed README.md LICENSE trial-action/ && python trial.py
+      - id: u
+        uses: ./trial-action
+      - if: always()
+        env: {S: "${{ steps.u.outputs.status }}", F: "${{ steps.u.outputs.findings }}"}
+        run: echo "RESULT status=$S findings=$F"; cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true
+  nokey:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with: {python-version: '3.12'}
+      - run: python -m pip install -q pytest
+      - id: u
+        uses: ./
+      - env: {S: "${{ steps.u.outputs.status }}", F: "${{ steps.u.outputs.findings }}"}
+        run: echo "RESULT status=$S findings=$F"
