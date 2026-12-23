@@ -117,7 +117,7 @@ class Project:
                 if path.parent.resolve() != path.parent:
                     return True
                 if mode == b"120000":
-                    data = os.fsencode(path.readlink())
+                    data = os.fsencode(os.readlink(path))
                 elif path.is_symlink() or not path.is_file():
                     return True
                 else:
