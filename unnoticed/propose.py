@@ -56,7 +56,7 @@ def symbols(text):
     }
 
 
-def request(project, model, budget=480000):
+def request(project, model, budget=150000):
     changed = sorted(project.changed, key=lambda n: (not n.endswith(".py"), is_test(n), n))
     sources = {
         n: b.decode(errors="replace")

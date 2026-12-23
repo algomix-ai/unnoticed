@@ -101,7 +101,8 @@ def _reap_mac(tag):
 
 
 class Sandbox:
-    def __init__(self, python, root, disabled, deadline):
+    def __init__(self, python, root, disabled, deadline, pytest_args=()):
+        self.pytest_args = pytest_args
         exe = shutil.which(python)
         if not exe:
             raise RuntimeError("Python interpreter not found")
@@ -235,8 +236,9 @@ class Sandbox:
                 proc.wait()
                 if not self.disabled and sys.platform == "darwin":
                     _reap_mac(tag)
-            log.seek(0)
-            return proc.returncode, log.read(4096)
+            # The cause of a failed start is at the end.
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 8192))
+            return proc.returncode, log.read()
 
     def probe(self, tmp, marker):
         if self.disabled:

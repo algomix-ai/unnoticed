@@ -79,8 +79,7 @@ def trial(sandbox, tree, suite=(), edit=None):
             "--continue-on-collection-errors",
             "--maxfail=0",
         ]
-        if (not suite or len(suite) > 3) and any((p / "xdist").is_dir() for p in sandbox.packages):
-            args.extend(["-n", "6"])
+        args.extend(sandbox.pytest_args)
         code, log = sandbox.launch(box, [*args, "--", *suite], fd=result.fileno())
         result.seek(0)
         data = result.read(64 << 20)
@@ -137,9 +136,14 @@ def evaluate(project, sandbox, tmp, items, report):
     controls = {}
     pending = []
     for i, item in enumerate(items):
-        line, replacement = project.edit(item)
-        row = dict(index=i, path=item["path"], line=line, outcome="pending")
+        row = dict(index=i, path=item["path"], line=0, outcome="pending")
         report["checks"].append(row)
+        try:
+            row["line"], replacement = project.edit(item)
+        except (ValueError, SyntaxError, RecursionError) as exc:
+            # One unusable proposal must not hide the others.
+            row.update(outcome="invalid", reason=str(exc))
+            continue
         related = tuple(project.related(item["path"]))
         pending.append((item, row, replacement, related if set(related) < totals else ()))
 

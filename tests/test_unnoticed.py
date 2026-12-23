@@ -138,10 +138,11 @@ def test_red(): assert False
         proposal("return 12"),
         proposal(),
         proposal("fee = 3", "fee = 4", "unused.py"),
+        proposal("return"),
         opts=("--python", editable(repo)),
     )
     assert report["dirty"]
-    assert [r["outcome"] for r in report["checks"]] == ["noticed", "survived", "not_exercised"]
+    assert [r["outcome"] for r in report["checks"]] == ["noticed", "survived", "not_exercised", "invalid"]
     assert report["baseline"]["failed"] == 1
     assert len(report["findings"]) == 1
 
@@ -304,7 +305,7 @@ def test_partial_coverage(repo):
     git(repo, "add", ".")
     git(repo, "commit", "-m", "unrelated")
     commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
-    data = invoke(repo, proposal(), opts=("--time-limit", "8"), expected=2)
+    data = invoke(repo, proposal(), opts=("--time-limit", "25"))
     assert data["status"] == "partial"
     assert data["findings"][0]["files"] == ["tests/test_widget.py"]
     assert data["findings"][0]["scope"] == "related"

@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import os
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -47,6 +48,9 @@ def parse():
             p.add_argument("--all", action="store_true", help="include minor proposals")
             p.add_argument(
                 "--no-sandbox", action="store_true", help="disable OS isolation only inside a disposable container"
+            )
+            p.add_argument(
+                "--pytest-args", default="", metavar="ARGS", help='extra pytest options, for example "-n 4" with pytest-xdist'
             )
             p.add_argument("--json", type=Path)
             p.add_argument("--markdown", type=Path)
@@ -96,6 +100,8 @@ def render(report):
             )
         elif row["outcome"] == "noticed":
             lines.append(f"- {location} — noticed by {literal(row['by'][0])}")
+        elif row["outcome"] == "invalid":
+            lines.append(f"- {literal(row['path'])} — unusable proposal, {literal(row['reason'])}")
         elif row["outcome"] == "pending":
             lines.append(f"- {location} — incomplete")
     for row in report["findings"]:
@@ -170,6 +176,7 @@ def run_child(args, data, deadline):
         for opt in ("json", "markdown"):
             if getattr(args, opt):
                 cmd.extend(["--" + opt, str(getattr(args, opt))])
+        cmd.append("--pytest-args=" + args.pytest_args)
         for opt in ("all", "no_sandbox"):
             if getattr(args, opt):
                 cmd.append("--" + opt.replace("_", "-"))
@@ -220,7 +227,7 @@ def execute(args):
         findings=[],
     )
     try:
-        sandbox = Sandbox(args.python, project.root, args.no_sandbox, deadline)
+        sandbox = Sandbox(args.python, project.root, args.no_sandbox, deadline, shlex.split(args.pytest_args))
         check(project, sandbox, items, report)
     except Exception as exc:
         report.update(status="failed", error=str(exc) or type(exc).__name__, findings=[])
@@ -230,7 +237,9 @@ def execute(args):
         write_output(args.json, json.dumps(report, indent=2) + "\n")
     if args.markdown:
         write_output(args.markdown, output)
-    return 0 if report["status"] == "checked" else 2
+    # A time limit is normal. It is a failure only when nothing could be decided.
+    decided = any(row["outcome"] != "pending" for row in report["checks"])
+    return 0 if report["status"] == "checked" or (report["status"] == "partial" and decided) else 2
 
 
 def main():
