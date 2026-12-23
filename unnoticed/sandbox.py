@@ -125,6 +125,15 @@ class Sandbox:
             self.python.resolve(),
             self.runtime / "lib",
         ]
+        if sys.platform == "darwin" and self.runtime.parent.parent.suffix == ".framework":
+            # The framework launcher loads a sibling library and re-execs
+            # Python.app. Seatbelt also checks each intermediate executable link.
+            framework = self.runtime.parent.parent.stem
+            self.paths.extend([
+                self.runtime / framework,
+                self.runtime / "Resources/Python.app/Contents/MacOS/Python",
+                *(link.parent.resolve() / link.name for link in self.links[1:-1]),
+            ])
         self.paths = [p for p in self.paths if p.exists()]
         if not disabled:
             if any(
@@ -208,7 +217,6 @@ class Sandbox:
             PATH=f"{self.python.parent}:/usr/bin:/bin:/usr/sbin:/sbin",
             PYTHONDONTWRITEBYTECODE="1",
             PYTHONNOUSERSITE="1",
-            PYTHONPATH=os.pathsep.join(map(str, [repo / "src", repo])),
         )
         tag = "unnoticed." + secrets.token_hex(16)
         cmd = [*self.command(box, tag), str(self.python), *args]

@@ -76,11 +76,13 @@ def render(report):
     if not report["sandbox"]:
         lines.append("**Sandbox disabled (--no-sandbox).**")
     if report["status"] == "partial":
-        lines.append("**Partial check. Time limit reached.**")
+        lines.append("**Partial check. Time limit reached.**" if report.get("timed_out") else "**Partial check.**")
     if report.get("error"):
         lines.append("**CHECK FAILED** " + literal(report["error"]))
+    for name in report.get("submodules", []):
+        lines.append("Omitted submodule " + literal(name))
     for name in report.get("generated_files", []):
-        lines.append("Generated file from installed environment " + literal(name))
+        lines.append("Generated version file from installation or checkout " + literal(name))
     for note in report["context_omissions"]:
         lines.append("Proposal context omitted " + literal(note))
     if "baseline" in report:
@@ -102,6 +104,8 @@ def render(report):
             lines.append(f"- {location} — noticed by {literal(row['by'][0])}")
         elif row["outcome"] == "invalid":
             lines.append(f"- {literal(row['path'])} — unusable proposal, {literal(row['reason'])}")
+        elif row["outcome"] == "undecided":
+            lines.append(f"- {location} — could not be decided, {literal(row['reason'])}")
         elif row["outcome"] == "pending":
             lines.append(f"- {location} — incomplete")
     for row in report["findings"]:
@@ -223,6 +227,7 @@ def execute(args):
         dirty=project.dirty,
         sandbox=not args.no_sandbox,
         context_omissions=data.get("context_omissions", []),
+        submodules=project.submodules,
         checks=[],
         findings=[],
     )
@@ -238,7 +243,7 @@ def execute(args):
     if args.markdown:
         write_output(args.markdown, output)
     # A time limit is normal. It is a failure only when nothing could be decided.
-    decided = any(row["outcome"] != "pending" for row in report["checks"])
+    decided = any(row["outcome"] not in ("pending", "undecided") for row in report["checks"])
     return 0 if report["status"] == "checked" or (report["status"] == "partial" and decided) else 2
 
 

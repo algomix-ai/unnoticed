@@ -4,6 +4,7 @@ import ast
 import hashlib
 import os
 import re
+import stat
 import subprocess
 import warnings
 from pathlib import Path
@@ -24,6 +25,28 @@ def is_test(name):
         or "tests" in p.parts
         or "test" in p.parts
     )
+
+
+def read_version(root, name):
+    # Each lookup is anchored to an open directory. A checkout can replace
+    # either a parent or the leaf with a symlink between checks.
+    parts = Path(name).parts
+    directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        fd = os.open(root, directory)
+    except OSError:
+        return None
+    try:
+        for part in parts[:-1]:
+            parent, fd = fd, os.open(part, directory, dir_fd=fd)
+            os.close(parent)
+        with os.fdopen(os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb") as f:
+            if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return f.read()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 class Project:
@@ -54,13 +77,19 @@ class Project:
         self.changed = set(self.diff("--name-only", "-z").decode().split("\0")[:-1])
         self.files = {}
         self.modes = {}
+        self.submodules = []
         objects = []
         for row in self.git("ls-tree", "-rz", self.head).split(b"\0")[:-1]:
             meta, path = row.split(b"\t", 1)
             mode, kind, oid = meta.split()
             name = path.decode()
-            if kind != b"blob" or ".." in Path(name).parts or name.startswith("/"):
-                raise ValueError("unsupported Git entry (submodule or unsafe path)")
+            if ".." in Path(name).parts or name.startswith("/"):
+                raise ValueError("unsafe Git path")
+            if mode == b"160000" and kind == b"commit":
+                self.submodules.append(name)
+                continue
+            if kind != b"blob":
+                raise ValueError("unsupported Git entry")
             self.modes[name] = mode
             objects.append(oid + b"\n")
         data = self.git("cat-file", "--batch", stdin=b"".join(objects))
@@ -150,25 +179,35 @@ class Project:
                 f.write(data)
             if self.modes[name] == b"100755":
                 path.chmod(0o755)
-        # Installed wheels often supply a generated, gitignored version file.
+        # Prefer installed wheels. Editable installs may only have the
+        # declared, ignored version file in the checkout.
         config = self.files.get("pyproject.toml", b"").decode(errors="replace")
         for name in re.findall(r'\b(?:version-file|version_file|write_to)\s*=\s*["\']([^"\']+\.py)["\']', config):
+            name = str(Path(name))
             path = tree / name
             if (
                 path.name not in {"version.py", "_version.py", "__version__.py"}
                 or ".." in Path(name).parts
                 or Path(name).is_absolute()
                 or name in self.files
+                or name in self.submodules
+                or path.exists()
                 or not path.parent.is_dir()
             ):
                 continue
             for directory in packages:
-                src = directory / name.removeprefix("src/")
-                if src.is_file() and src.resolve().is_relative_to(directory.resolve()):
-                    with path.open("xb") as f:
-                        f.write(src.read_bytes())
-                    generated.append(name)
+                data = read_version(directory, name.removeprefix("src/"))
+                if data is not None:
                     break
+            else:
+                ignored = self.git(
+                    "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ":(literal)" + name
+                )
+                data = read_version(self.root, name) if ignored == os.fsencode(name) + b"\0" else None
+            if data is not None:
+                with path.open("xb") as f:
+                    f.write(data)
+                generated.append(name)
         for name, mode in self.modes.items():
             if mode == b"120000":
                 path = tree / name
@@ -181,6 +220,8 @@ class Project:
     def edit(self, item):
         name = item["path"]
         old = item["old"]
+        if any(name.startswith(module + "/") for module in self.submodules):
+            raise ValueError("file is inside an omitted submodule")
         if (
             not name.endswith(".py")
             or is_test(name)

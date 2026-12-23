@@ -41,7 +41,6 @@ runs:
       run: /usr/bin/python3 -I -S "$GITHUB_ACTION_PATH/action/prepare.py"
 
     # No PATH lookup, shell startup files, site packages or secret in argv.
-    # Replace this process with propose, passing only its own environment.
     - name: Propose breaks
       id: propose
       if: steps.prepare.outputs.ready == 'true'
@@ -55,18 +54,8 @@ runs:
         BASE: ${{ steps.prepare.outputs.base }}
         HEAD: ${{ steps.prepare.outputs.head }}
       run: |
-        import os
-        e = os.environ
-        work = e['WORK']
-        python = work + '/venv/bin/python'
-        args = [python, '-I', '-m', 'unnoticed', 'propose', '--model=' + e['MODEL'],
-                '--base', e['BASE'], '--head', e['HEAD'], '--time-limit=' + e['LIMIT'],
-                '--out', work + '/proposals.json']
-        with open(os.devnull, 'w') as sink:
-            os.dup2(sink.fileno(), 1)
-            os.dup2(sink.fileno(), 2)
-        os.execve(python, args, dict(HOME=work, PATH=os.defpath, LANG='en_US.UTF-8',
-                                     ANTHROPIC_API_KEY=e['ANTHROPIC_API_KEY']))
+        import os, runpy
+        runpy.run_path(os.environ["GITHUB_ACTION_PATH"] + "/action/propose.py", run_name="__main__")
 
     - name: Check in the sandbox
       id: check
@@ -100,6 +89,7 @@ runs:
       env:
         WORK: ${{ steps.prepare.outputs.work }}
         REASON: ${{ steps.prepare.outputs.reason }}
+        CAUSE: ${{ steps.propose.outputs.cause }}
         PROPOSE: ${{ steps.propose.outcome }}
         CHECK: ${{ steps.check.outcome }}
         STRICT: ${{ inputs.fail-on-error }}

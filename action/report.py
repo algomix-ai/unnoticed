@@ -26,7 +26,7 @@ def result():
     if reason in ERRORS or env["PROPOSE"] == "skipped":
         return "failed", 0, ERRORS.get(reason, ERRORS["setup"])
     if env["PROPOSE"] != "success":
-        return "failed", 0, "Proposal failed. Check the Anthropic API key, model and time limit."
+        return "failed", 0, "Proposal failed. " + (env.get("CAUSE") or "Check the isolated Python environment.")
     work = Path(env["WORK"])
     if env["CHECK"] != "success":
         reason = "Check failed. Verify sandbox support, pytest dependencies and time limit."

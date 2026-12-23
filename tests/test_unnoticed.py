@@ -145,10 +145,11 @@ def test_pr_range_ignores_synthetic_merge(repo, monkeypatch):
 
 
 def test_check(repo):
+    (repo / "src/types.py").write_text("flag = True\n")
     commit(
         repo,
-        """import widget
-def test_price(expected): assert widget.price() == expected
+        """import widget, src.types, types
+def test_price(expected): assert src.types.flag and types.ModuleType and widget.price() == expected
 def test_other(): assert widget.price() > 0
 def test_red(): assert False
 """,
@@ -163,6 +164,7 @@ def test_red(): assert False
         opts=("--python", editable(repo)),
     )
     assert report["dirty"]
+    assert report["baseline"]["passed"] == 2
     assert [r["outcome"] for r in report["checks"]] == ["noticed", "survived", "not_exercised", "invalid"]
     assert report["baseline"]["failed"] == 1
     assert len(report["findings"]) == 1
@@ -314,11 +316,12 @@ def test_too_few_passes(repo):
         """import pytest, widget
 def test_ok(): assert widget.price()
 def test_skipped(): pytest.skip()
-def test_bad(): assert False
+def test_bad(): raise ValueError("missing `<config> @owner")
 """,
     )
     data = invoke(repo, proposal(), expected=2)
     assert not data["findings"] and "Too few tests" in data["error"]
+    assert "ValueError: missing" in data["error"] and "@owner" not in render(data)
 
 
 def test_partial_coverage(repo):
@@ -356,3 +359,144 @@ def test_print_request(repo):
     )
     prompt = json.loads(result.stdout)["messages"][0]["content"]
     assert "test_price" in prompt and "refund" in prompt
+
+
+def test_failed_subtests(repo):
+    # The controller sees the passing parent after the failed subreport.
+    commit(
+        repo,
+        """import unittest, widget
+class TestWidget(unittest.TestCase):
+    def test_price(self):
+        with self.subTest():
+            self.assertEqual(widget.price(), 12)
+def test_refund(subtests):
+    with subtests.test():
+        assert widget.refund() == 7
+""",
+    )
+    args = ("--pytest-args=-n 2",) if importlib.util.find_spec("xdist") else ()
+    report = invoke(repo, proposal("return 12"), proposal(), opts=args)
+    assert [r["outcome"] for r in report["checks"]] == ["noticed", "noticed"]
+    assert not report["findings"]
+
+
+def test_absolute_parameters(repo):
+    commit(
+        repo,
+        """import glob, os, pytest, widget
+@pytest.mark.parametrize("file", glob.glob(os.path.join(os.path.dirname(__file__), "*.py")))
+def test_price(file): assert widget.price() == 12
+def test_other(): pass
+""",
+    )
+    report = invoke(repo, proposal("return 12"))
+    assert report["baseline"]["passed"] == 3
+    assert report["checks"][0]["outcome"] == "noticed"
+
+
+def test_doctest_product(repo):
+    (repo / "pytest.ini").write_text("[pytest]\ntestpaths = src tests\n")
+    source = repo / "src/widget/__init__.py"
+    source.write_text('"""\n>>> price()\n12\n"""\n' + source.read_text())
+    commit(repo, "def test_other(): pass\n")
+    report = invoke(
+        repo,
+        proposal("return 12"),
+        proposal(">>> price()", "price()"),
+        proposal(),
+        opts=("--pytest-args=--doctest-modules",),
+    )
+    assert [r["outcome"] for r in report["checks"]] == ["noticed", "undecided", "survived"]
+    assert report["status"] == "partial" and len(report["findings"]) == 1
+    assert "could not be decided" in render(report)
+
+
+def test_early_import(repo):
+    (repo / "conftest.py").write_text("def pytest_configure(): import widget\n")
+    commit(repo, "def test_ok(): pass\n")
+    assert invoke(repo, proposal())["findings"]
+
+
+def test_uncollectable_related(repo):
+    commit(repo, "import widget\ndef test_ok(): assert widget.price()\n")
+    # An explicitly requested missing file is pytest exit 4, even with --continue-on-collection-errors.
+    (repo / "test_outside.py").symlink_to("missing.py")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "uncollectable outside testpaths")
+    report = invoke(repo, proposal(), opts=("--base", "HEAD^"))
+    assert report["findings"][0]["scope"] == "full"
+
+
+def test_interpreter_exit(repo):
+    commit(repo, "import widget\ndef test_ok(): assert widget.price()\n")
+    report = invoke(repo, proposal("return 12", "import os; os._exit(0)"), proposal())
+    assert [r["outcome"] for r in report["checks"]] == ["noticed", "survived"]
+    assert "twice" in report["checks"][0]["by"][0]
+
+
+def test_submodule(repo, monkeypatch):
+    commit(repo, "import widget\ndef test_ok(): assert widget.price()\n")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    git(repo, "update-index", "--add", "--cacheinfo", "160000", head, "vendor")
+    git(repo, "commit", "-m", "gitlink")
+    report = invoke(repo, proposal(path="vendor/widget.py"), proposal())
+    assert report["checks"][0]["outcome"] == "invalid" and report["findings"]
+    assert "Omitted submodule `vendor`" in render(report)
+    monkeypatch.chdir(repo)
+    propose.request(Project(None, None, time.monotonic() + 10), "model")
+
+
+def test_generated_version(repo):
+    name = "src/widget/_version.py"
+    (repo / ".gitignore").write_text(name + "\n")
+    (repo / "pyproject.toml").write_text(f'[tool.setuptools_scm]\nwrite_to = "{name}"\n')
+    version = repo / name
+    version.write_text("version = '1.0'\n")
+    commit(repo, "from widget._version import version\ndef test_ok(): assert version == '1.0'\n")
+    report = invoke(repo, proposal(), opts=("--python", editable(repo)))
+    assert report["generated_files"] == [name] and report["findings"]
+    other = repo.parent / "other"
+    version.rename(other)
+    version.symlink_to(other)
+    report = invoke(repo, proposal(), expected=2)
+    assert report["generated_files"] == [] and "ModuleNotFoundError" in report["error"]
+
+
+def test_action_proposal_error(tmp_path):
+    work = tmp_path / "work"
+    python = work / "venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text(
+        '#!/bin/sh\necho "$ANTHROPIC_API_KEY"\n'
+        'echo "Anthropic request failed (AuthenticationError) $ANTHROPIC_API_KEY" >&2\nexit 1\n'
+    )
+    python.chmod(0o755)
+    outputs, summary = tmp_path / "outputs", tmp_path / "summary"
+    settings = {
+        "WORK": str(work),
+        "MODEL": "model",
+        "BASE": "base",
+        "HEAD": "head",
+        "LIMIT": "30",
+        "GITHUB_OUTPUT": str(outputs),
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "ANTHROPIC_API_KEY": "private-marker",
+    }
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", ROOT / "action/propose.py"],
+        env=settings, text=True, capture_output=True, check=False,
+    )
+    assert result.returncode == 1 and not result.stdout and not result.stderr
+    settings.update(
+        CAUSE=outputs.read_text().strip().removeprefix("cause="), PROPOSE="failure", REASON="", STRICT="false"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", ROOT / "action/report.py"],
+        env=settings,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert "AuthenticationError" in summary.read_text()
+    assert "private-marker" not in result.stdout + result.stderr + summary.read_text() + outputs.read_text()
