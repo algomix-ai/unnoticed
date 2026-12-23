@@ -219,6 +219,8 @@ class Sandbox:
         repo = box / "repo"
         home = box / "home"
         home.mkdir()
+        # Tests that call git expect some user configuration.
+        (home / ".gitconfig").write_text("[user]\n\tname = Test\n\temail = test@example.invalid\n")
         env = dict(
             HOME=str(home),
             TMPDIR=str(box),

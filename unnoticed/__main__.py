@@ -121,6 +121,8 @@ def render(report):
             lines.append(f"- {location} — incomplete")
     for row in report["findings"]:
         scope = f"{row.get('unavailable', 0)} could not run reliably, {row.get('skipped', 0)} skipped"
+        if row.get("unloaded"):
+            scope += f", {row['unloaded']} test files could not be loaded"
         lines.extend(
             [
                 "",

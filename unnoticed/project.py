@@ -162,13 +162,18 @@ class Project:
             "diff", "--no-ext-diff", "--no-textconv", "--no-renames", *args, self.base, self.head, "--"
         )
 
-    def related(self, target):
+    def mentions(self, target):
+        """Changed tests, and all tests that name the module."""
         p = Path(target)
         token = p.parent.name if p.stem == "__init__" else p.stem
         pattern = re.compile(rb"\b" + re.escape(token.encode()) + rb"\b")
         tests = {n for n in self.files if test_file(n)}
-        direct = tests & self.changed
-        return sorted(direct or {n for n in tests if pattern.search(self.files[n]) or token in Path(n).stem})
+        named = {n for n in tests if pattern.search(self.files[n]) or token in Path(n).stem}
+        return named | (tests & self.changed)
+
+    def related(self, target):
+        tests = self.mentions(target)
+        return sorted(tests & self.changed or tests)
 
     def snapshot(self, tree, packages):
         generated = []

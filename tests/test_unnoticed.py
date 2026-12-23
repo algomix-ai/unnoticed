@@ -405,6 +405,21 @@ def test_skipped_related_tests(repo):
     assert [r["outcome"] for r in data["checks"]] == ["noticed", "survived"]
 
 
+def test_unloaded_test_file(repo):
+    many = "import widget\nimport pytest\n@pytest.mark.parametrize('i', range(60))\ndef test_a(i): assert widget.price()\n"
+    (repo / "tests/test_broken.py").write_text("import widget, not_installed\ndef test_refund(): assert widget.refund() == 7\n")
+    commit(repo, many)
+    (repo / "src/widget/more.py").write_text("def tax(): return 1\n")
+    for i in range(25):
+        (repo / f"tests/test_extra{i}.py").write_text("def test_b(): import widget.more\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "more")
+    data = invoke(repo, proposal(), proposal("return 1", "return 2", "src/widget/more.py"), opts=("--time-limit", "80"))
+    assert [r["outcome"] for r in data["checks"]] == ["undecided", "survived"]
+    assert "tests/test_broken.py" in data["checks"][0]["reason"]
+    assert "1 test files could not be loaded" in render(data)
+
+
 def test_print_request(repo):
     commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
     (repo / "anthropic.py").write_text("raise RuntimeError('project imported')\n")

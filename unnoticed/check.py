@@ -282,6 +282,7 @@ class Baseline:
     stable: Counter
     collected: set
     unavailable: set
+    unloaded: set
     stats: dict
     durations: Counter
     duration: float
@@ -301,25 +302,31 @@ def baseline(run):
     })
     collected = first.nodes | second.nodes
     unavailable = collected - stable.keys() - skipped
+    # A file that cannot be loaded hides an unknown number of tests.
+    files = {node.split("::")[0] for node in collected}
+    unloaded = {node.split("::")[0] for node in first.errors | second.errors}
     stats = {
         "passed": stable.total(),
         "skipped": len(skipped),
         "failed": len(failed),
         "unstable": len(unavailable - failed),
         "unavailable": len(unavailable),
+        "unloaded": len(unloaded),
     }
     reason = ""
     total = stable.total() + len(unavailable)
-    if not stable or len(unavailable) * 20 > total:
+    if not stable or len(unavailable) * 20 > total or len(unloaded) * 20 > len(files):
         cause = first.cause or second.cause or "Test results or collection changed between runs."
         if not total:
             cause = "No tests ran."
         reason = f"{len(unavailable)} of {total} non-skipped tests could not run reliably. {cause}"
+        if unloaded:
+            reason = f"{len(unloaded)} of {len(files)} test files could not be loaded. {cause}"
         if first.progress.local or second.progress.local:
             reason = reason.rstrip(".") + ". " + HINT
     a, b = first.progress, second.progress
     return Baseline(
-        stable, collected, unavailable, stats, a.durations | b.durations,
+        stable, collected, unavailable, unloaded, stats, a.durations | b.durations,
         max(a.duration, b.duration), max(a.longest, b.longest), reason,
     )
 
@@ -412,7 +419,7 @@ def evaluate(project, sandbox, tmp, items, report):
             elif base.reason:
                 continue
             files = sorted({node.split("::")[0] for node in base.stable})
-            related_files = set(project.related(name))
+            related_files = project.mentions(name)
             affected = sorted({node.split("::")[0] for node in base.unavailable} & related_files)
             row.update(scope="full" if full else "related", files=files, unavailable_related=affected, **base.stats)
             try:
@@ -420,6 +427,9 @@ def evaluate(project, sandbox, tmp, items, report):
                 if caught:
                     row.update(outcome="noticed", by=caught[:3])
                 elif full:
+                    hidden = sorted(base.unloaded & related_files)
+                    if hidden:
+                        raise TrialError(f"related tests could not be loaded: {', '.join(hidden[:3])}")
                     if name not in controls:
                         controls[name] = bool(notices(run, base, (name, None)))
                     row.update(outcome="survived" if controls[name] else "not_exercised")
