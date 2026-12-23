@@ -17,8 +17,10 @@ Propose up to four small breaks in changed product code or code directly
 serving this change that no test in the whole repository is likely to notice.
 Worst first. An empty list is normal. Leave out unreachable or equivalent
 edits and wording, logging or formatting changes.
-Severity is "serious" ONLY for lost or corrupted data, security, money, or
-a main function silently dead for ordinary users. Everything else is "minor".
+Severity is "serious" ONLY when ordinary use of the project would silently lose
+or corrupt data, cost money, drop a security protection, or leave a main function
+dead. It is "minor" when it takes invalid input or a rare combination of options,
+when the user would notice at once, or when you are unsure.
 Replace exactly one unique, literal piece of text in a non-test Python file.
 Keep the result valid Python. Never edit tests or affect test collection,
 introduce side effects to demonstrate harm, or quote secrets in descriptions.
