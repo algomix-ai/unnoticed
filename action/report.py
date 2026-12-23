@@ -13,7 +13,7 @@ SKIPS = {
 }
 ERRORS = {
     "history": "Cannot resolve PR history. Use checkout with fetch-depth: 0 and verify the base ref.",
-    "sandbox": "Bubblewrap isolation unavailable. Check installation and AppArmor user namespace permissions.",
+    "sandbox": "No sandbox. This needs bubblewrap 0.8 or later (Ubuntu 24.04 or newer) and permission for user namespaces.",
     "setup": "Could not prepare the isolated Python environment.",
 }
 env = os.environ
