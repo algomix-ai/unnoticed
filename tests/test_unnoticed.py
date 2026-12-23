@@ -508,7 +508,7 @@ def test_submodule(repo, monkeypatch):
 def test_generated_version(repo):
     name = "src/widget/_version.py"
     (repo / ".gitignore").write_text(name + "\n")
-    (repo / "pyproject.toml").write_text(f'[tool.setuptools_scm]\nwrite_to = "{name}"\n')
+    # Build backends declare this file in many ways. None is needed.
     version = repo / name
     version.write_text("version = '1.0'\n")
     commit(repo, "from widget._version import version\ndef test_ok(): assert version == '1.0'\n")

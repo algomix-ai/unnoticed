@@ -12,6 +12,9 @@ from pathlib import Path
 from .sandbox import remaining
 
 
+VERSION_FILES = {"version.py", "_version.py", "__version__.py"}
+
+
 def test_file(name):
     return Path(name).match("test_*.py") or Path(name).match("*_test.py")
 
@@ -179,14 +182,18 @@ class Project:
                 f.write(data)
             if self.modes[name] == b"100755":
                 path.chmod(0o755)
-        # Prefer installed wheels. Editable installs may only have the
-        # declared, ignored version file in the checkout.
+        # Prefer installed wheels. Editable installs only have the ignored
+        # version file in the checkout, whatever build backend wrote it.
         config = self.files.get("pyproject.toml", b"").decode(errors="replace")
-        for name in re.findall(r'\b(?:version-file|version_file|write_to)\s*=\s*["\']([^"\']+\.py)["\']', config):
+        names = re.findall(r'\b(?:version-file|version_file|write_to|path)\s*=\s*["\']([^"\']+\.py)["\']', config)
+        patterns = [f":(glob)**/{name}" for name in sorted(VERSION_FILES)]
+        ignored = self.git("ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", *patterns)
+        ignored = {os.fsdecode(name) for name in ignored.split(b"\0")[:-1]}
+        for name in sorted({*names, *ignored}):
             name = str(Path(name))
             path = tree / name
             if (
-                path.name not in {"version.py", "_version.py", "__version__.py"}
+                path.name not in VERSION_FILES
                 or ".." in Path(name).parts
                 or Path(name).is_absolute()
                 or name in self.files
@@ -200,10 +207,7 @@ class Project:
                 if data is not None:
                     break
             else:
-                ignored = self.git(
-                    "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ":(literal)" + name
-                )
-                data = read_version(self.root, name) if ignored == os.fsencode(name) + b"\0" else None
+                data = read_version(self.root, name) if name in ignored else None
             if data is not None:
                 with path.open("xb") as f:
                     f.write(data)
