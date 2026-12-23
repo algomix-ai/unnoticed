@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unnoticed"
+version = "0.1.0"
+description = "Find serious regressions a Python project's tests would miss"
+requires-python = ">=3.10"
+authors = [{name = "Algomix Inc.", email = "support@algomix.jp"}]
+license = "MIT"
+
+[project.optional-dependencies]
+propose = ["anthropic>=1.1"]
+
+[project.scripts]
+unnoticed = "unnoticed.__main__:main"
+
+[tool.setuptools]
+packages = ["unnoticed"]
