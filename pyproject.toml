@@ -6,12 +6,19 @@ build-backend = "setuptools.build_meta"
 name = "unnoticed"
 version = "0.1.0"
 description = "Find serious regressions a Python project's tests would miss"
+readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Algomix Inc.", email = "support@algomix.jp"}]
 license = "MIT"
+keywords = ["pytest", "testing", "mutation-testing", "code-review", "ai"]
 
 [project.optional-dependencies]
 propose = ["anthropic>=1.1"]
+
+[project.urls]
+Repository = "https://github.com/algomix-ai/unnoticed"
+Issues = "https://github.com/algomix-ai/unnoticed/issues"
+Changelog = "https://github.com/algomix-ai/unnoticed/blob/main/CHANGELOG.md"
 
 [project.scripts]
 unnoticed = "unnoticed.__main__:main"
