@@ -231,7 +231,8 @@ class Sandbox:
             finally:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
+                    # macOS answers EPERM for a group that only holds zombies.
                     pass
                 proc.wait()
                 if not self.disabled and sys.platform == "darwin":
