@@ -1,0 +1,25 @@
+name: unnoticed
+# Never use pull_request_target. It can expose secrets to untrusted fork
+# code during project installation. Only run secret-bearing jobs for trusted
+# contributors, and send code to Anthropic only if your policy allows it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  unnoticed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install . pytest # Adjust for your project's test dependencies.
+      # Adjust the owner if the action is hosted elsewhere.
+      - uses: algomix/unnoticed@fc20f88164b644f7bdc96b0aabecf211316f382f # initial composite action
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
