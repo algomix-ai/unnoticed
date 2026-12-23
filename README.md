@@ -82,6 +82,8 @@ Before the first release we ran it on 78 past commits of five popular Python pro
 - Another AI model judged them blind, mixed with harmless edits as decoys. It rejected every decoy and called every finding a true gap: 13 serious, 11 worth a test, 3 barely worth it.
 - The wording of "serious" was tightened once, after the first 39 changes. The other 39 were used only for the final check: 12 findings, of which 1 was barely worth it.
 
+Why only Claude for now? We gave the same request for the last 39 changes to GPT-6.3 Astra (through Codex, default effort). It found more: 28 true gaps on 20 changes, against 12 on 10 changes for Claude Opus 5.6. But 4 of its 28 were judged barely worth it (14%, our limit is 10%), and 4 were judged serious, against 6 of 12 for Claude. The wording had been adjusted once on Claude's results and never on Astra's, so this is not a verdict on the models. OpenAI support is planned once it passes the same bar.
+
 No maintainer was asked, and these are well-tested libraries. Expect different numbers in your project.
 
 ## Limits
