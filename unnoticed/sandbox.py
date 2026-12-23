@@ -5,13 +5,18 @@ from __future__ import annotations
 import ctypes
 import os
 import secrets
+import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
+
+from . import loopback
 
 
 def remaining(deadline):
@@ -102,7 +107,8 @@ def _reap_mac(tag):
 
 
 class Sandbox:
-    def __init__(self, python, root, disabled, deadline, pytest_args=()):
+    def __init__(self, python, root, disabled, deadline, pytest_args=(), allow_loopback=False):
+        self.loopback = allow_loopback and sys.platform == "darwin" and not disabled
         self.pytest_args = pytest_args
         exe = shutil.which(python)
         if not exe:
@@ -156,6 +162,8 @@ class Sandbox:
         if sys.platform == "darwin":
             opts = [self.tool, "-D", f"BOX={box}", "-D", f"TAG={tag}", "-D", f"PARENT={box.parent}"]
             profile = _MAC
+            if self.loopback:
+                profile += '(allow network-outbound (remote ip "localhost:*"))\n'
             for i, path in enumerate(self.paths):
                 opts.extend(["-D", f"P{i}={path}"])
                 profile += f'(allow file-read* (subpath (param "P{i}")))\n'
@@ -207,7 +215,7 @@ class Sandbox:
             opts.extend(["--symlink", str(self.runtime), str(target)])
         return opts + ["--bind", str(box), str(box), "--chdir", str(box / "repo"), "--"]
 
-    def launch(self, box, args, *, fd=None):
+    def launch(self, box, args, *, fd=None, watch=None):
         repo = box / "repo"
         home = box / "home"
         home.mkdir()
@@ -220,8 +228,17 @@ class Sandbox:
             PYTHONNOUSERSITE="1",
         )
         tag = "unnoticed." + secrets.token_hex(16)
-        cmd = [*self.command(box, tag), str(self.python), *args]
-        with tempfile.TemporaryFile() as log:
+        with tempfile.TemporaryFile() as log, ExitStack() as stack:
+            fds = () if fd is None else (fd,)
+            broker = None
+            if self.loopback and fd is not None:
+                broker, child = socket.socketpair(type=socket.SOCK_DGRAM)
+                stack.enter_context(broker)
+                stack.enter_context(child)
+                broker.setblocking(False)
+                fds += (child.fileno(),)
+                env["UNNOTICED_LOOPBACK_FD"] = str(child.fileno())
+            cmd = [*self.command(box, tag), str(self.python), *args]
             remaining(self.deadline)
             proc = subprocess.Popen(
                 cmd,
@@ -230,13 +247,22 @@ class Sandbox:
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                pass_fds=() if fd is None else (fd,),
+                pass_fds=fds,
                 start_new_session=True,
             )
             try:
-                proc.wait(timeout=remaining(self.deadline))
-            except subprocess.TimeoutExpired:
-                raise TimeoutError from None
+                while proc.poll() is None:
+                    if watch:
+                        watch()
+                    delay = min(0.1, remaining(self.deadline))
+                    if broker:
+                        if select.select([broker], [], [], delay)[0]:
+                            loopback.serve(broker)
+                    else:
+                        try:
+                            proc.wait(timeout=delay)
+                        except subprocess.TimeoutExpired:
+                            pass
             finally:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)

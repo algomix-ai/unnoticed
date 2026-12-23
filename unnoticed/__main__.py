@@ -45,6 +45,10 @@ def parse():
                 if os.environ.get("VIRTUAL_ENV")
                 else sys.executable,
             )
+            p.add_argument(
+                "--allow-loopback", action="store_true",
+                help="on macOS, let tests start local servers and reach services listening on this machine",
+            )
             p.add_argument("--all", action="store_true", help="include minor proposals")
             p.add_argument(
                 "--no-sandbox", action="store_true", help="disable OS isolation only inside a disposable container"
@@ -75,6 +79,8 @@ def render(report):
         lines.append("Working tree is dirty. Uncommitted changes were ignored.")
     if not report["sandbox"]:
         lines.append("**Sandbox disabled (--no-sandbox).**")
+    if report.get("allow_loopback"):
+        lines.append("**Loopback allowed. Tests can reach services listening on this machine.**")
     if report["status"] == "partial":
         lines.append("**Partial check. Time limit reached.**" if report.get("timed_out") else "**Partial check.**")
     if report.get("error"):
@@ -114,7 +120,7 @@ def render(report):
         elif row["outcome"] == "pending":
             lines.append(f"- {location} — incomplete")
     for row in report["findings"]:
-        scope = "full suite" if row["scope"] == "full" else "partial suite"
+        scope = f"{row.get('unavailable', 0)} could not run reliably, {row.get('skipped', 0)} skipped"
         lines.extend(
             [
                 "",
@@ -128,8 +134,9 @@ def render(report):
                 "Why missed " + literal(row["why_missed"]),
             ]
         )
-        if row["scope"] != "full":
-            lines.append("Files compared " + ", ".join(map(literal, row["files"])))
+        if row.get("unavailable_related"):
+            files = ", ".join(map(literal, row["unavailable_related"]))
+            lines.append(f"Tests could not run reliably in related files {files}.")
     return "\n".join(lines) + "\n"
 
 
@@ -186,7 +193,7 @@ def run_child(args, data, deadline):
             if getattr(args, opt):
                 cmd.extend(["--" + opt, str(getattr(args, opt))])
         cmd.append("--pytest-args=" + args.pytest_args)
-        for opt in ("all", "no_sandbox"):
+        for opt in ("all", "no_sandbox", "allow_loopback"):
             if getattr(args, opt):
                 cmd.append("--" + opt.replace("_", "-"))
         env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG") if k in os.environ}
@@ -238,7 +245,10 @@ def execute(args):
         findings=[],
     )
     try:
-        sandbox = Sandbox(args.python, project.root, args.no_sandbox, deadline, shlex.split(args.pytest_args))
+        sandbox = Sandbox(
+            args.python, project.root, args.no_sandbox, deadline, shlex.split(args.pytest_args), args.allow_loopback
+        )
+        report["allow_loopback"] = sandbox.loopback
         check(project, sandbox, items, report)
     except Exception as exc:
         report.update(status="failed", error=str(exc) or type(exc).__name__, findings=[])

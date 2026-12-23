@@ -150,8 +150,11 @@ def test_check(repo):
         repo,
         """import widget, src.types, types
 def test_price(expected): assert src.types.flag and types.ModuleType and widget.price() == expected
-def test_other(): assert widget.price() > 0
+import pytest
+@pytest.mark.parametrize("value", range(18))
+def test_other(value): assert widget.price() > 0
 def test_red(): assert False
+def test_skip(): pytest.skip()
 """,
     )
     (repo / "src/widget/__init__.py").write_text("raise Exception('dirty')\n")
@@ -164,10 +167,13 @@ def test_red(): assert False
         opts=("--python", editable(repo)),
     )
     assert report["dirty"]
-    assert report["baseline"]["passed"] == 2
+    assert report["baseline"]["passed"] == 19
     assert [r["outcome"] for r in report["checks"]] == ["noticed", "survived", "not_exercised", "invalid"]
     assert report["baseline"]["failed"] == 1
     assert len(report["findings"]) == 1
+    finding = render(report).split("## Serious")[1]
+    assert "1 could not run reliably, 1 skipped" in finding and "full suite" not in finding
+    assert "related" in finding and "tests/test_widget.py" in finding
 
 
 def test_full_suite_and_retry(repo):
@@ -309,14 +315,16 @@ from pathlib import Path
 counter = Path({str(count)!r})
 i = int(counter.read_text()) if counter.exists() else 0
 counter.write_text(str(i+1))
-def test_stable(): assert widget.price() == 12
+import pytest
+@pytest.mark.parametrize("value", range(18))
+def test_stable(value): assert widget.price() == 12
 def test_flaky_baseline(): assert i != 1
 def test_flaky_mutant(): assert i != 2
 """,
     )
     data = invoke(repo, proposal(), opts=("--no-sandbox",))
     assert not data["sandbox"]
-    assert data["baseline"]["passed"] == 2 and data["findings"]
+    assert data["baseline"]["passed"] == 19 and data["findings"]
     assert int(count.read_text()) >= 4
 
 
@@ -324,25 +332,65 @@ def test_too_few_passes(repo):
     commit(
         repo,
         """import pytest, widget
-def test_ok(): assert widget.price()
-def test_skipped(): pytest.skip()
+@pytest.mark.parametrize("n", range(9))
+def test_ok(n): assert widget.price()
+@pytest.mark.parametrize("n", range(11))
+def test_skipped(n): pytest.skip()
 def test_bad(): raise ValueError("missing `<config> @owner")
 """,
     )
     data = invoke(repo, proposal(), expected=2)
-    assert not data["findings"] and "Too few tests" in data["error"]
-    assert "ValueError: missing" in data["error"] and "@owner" not in render(data)
+    row = data["checks"][0]
+    assert not data["findings"] and row["outcome"] == "undecided"
+    assert "1 of 10 non-skipped" in row["reason"]
+    assert "ValueError: missing" in row["reason"] and "@owner" not in render(data)
 
 
-def test_partial_coverage(repo):
+def test_unbroken_hang_after_related_pass(repo):
     (repo / "tests/test_slow.py").write_text("import time\ndef test_slow(): time.sleep(60)\n")
     git(repo, "add", ".")
     git(repo, "commit", "-m", "unrelated")
     commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
-    data = invoke(repo, proposal(), opts=("--time-limit", "25"))
-    assert data["status"] == "partial"
-    assert data["findings"][0]["files"] == ["tests/test_widget.py"]
-    assert data["findings"][0]["scope"] == "related"
+    before = time.monotonic()
+    data = invoke(repo, proposal(), opts=("--time-limit", "70"), expected=2)
+    assert time.monotonic() - before < 50
+    assert data["status"] == "partial" and not data["findings"] and not data["timed_out"]
+    assert "test_slow" in render(data) and "blocked" in render(data)
+
+
+def test_edit_hangs_then_next_proposal(repo):
+    commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
+    before = time.monotonic()
+    data = invoke(
+        repo, proposal("return 12", "import time; time.sleep(90)"), proposal(), opts=("--time-limit", "55")
+    )
+    assert time.monotonic() - before < 45
+    assert [row["outcome"] for row in data["checks"]] == ["noticed", "survived"]
+    assert "test_price (hung twice)" in render(data)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Seatbelt")
+def test_loopback(repo):
+    commit(repo, """import pytest, socket, widget
+def test_local():
+    assert widget.price()
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        with socket.create_connection(("localhost", server.getsockname()[1]), timeout=2) as client:
+            conn, _ = server.accept()
+            with conn:
+                conn.sendall(b"ok")
+                assert client.recv(2) == b"ok"
+    with socket.socket() as sock, pytest.raises(PermissionError):
+        sock.bind(("0.0.0.0", 0))
+    with socket.socket() as sock, pytest.raises(PermissionError):
+        sock.connect(("192.0.2.1", 42))
+""")
+    denied = invoke(repo, proposal(), expected=2)
+    assert "--allow-loopback" in render(denied) and not denied["findings"]
+    allowed = invoke(repo, proposal(), opts=("--allow-loopback",))
+    assert allowed["findings"] and "services listening on this machine" in render(allowed)
 
 
 def test_skipped_related_tests(repo):
@@ -470,7 +518,7 @@ def test_generated_version(repo):
     version.rename(other)
     version.symlink_to(other)
     report = invoke(repo, proposal(), expected=2)
-    assert report["generated_files"] == [] and "ModuleNotFoundError" in report["error"]
+    assert report["generated_files"] == [] and "ModuleNotFoundError" in render(report)
 
 
 def test_action_proposal_error(tmp_path):

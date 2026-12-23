@@ -44,6 +44,7 @@ unnoticed run --python .venv/bin/python
 | `--base REF`, `--head REF` | choose the change |
 | `--time-limit SECONDS` | default 600; a check that runs out of time says what it covered |
 | `--pytest-args "-n 4"` | extra pytest options, for example parallel runs with pytest-xdist |
+| `--allow-loopback` | on macOS, let tests start local servers and reach services listening on this machine |
 | `--all` | also show proposals the AI rated minor |
 | `--json FILE`, `--markdown FILE` | write the report |
 
@@ -65,14 +66,14 @@ In our trial a change cost about $0.33 at list prices (`claude-opus-5-6`, median
 
 ## How a finding is checked
 
-1. The unbroken suite runs twice. Only tests that pass both times count; the report says how many were left out.
-2. With the edit, each of those tests must still pass. A test that fails, errors or disappears twice has noticed.
-3. Before a finding is shown, the same file is broken completely. If no test notices even that, there is no finding, only the note that no test loads the file.
-4. Edits that cannot be decided are listed as undecided, never as findings.
+1. The unbroken suite runs twice. Only tests that pass both times count. If more than 5% of non-skipped tests fail, error or give inconsistent results, the check is undecided. Otherwise each finding lists any exclusions and flags affected related files.
+2. With the edit, a stable test that fails, errors or disappears twice has noticed. A repeat hang in the same test also counts. The check allows extra time based on both unbroken runs and the time each test took.
+3. Before showing a finding, the check breaks the same file completely and confirms that tests notice. If they don't, check whether they import a different copy.
+4. A hang in the unbroken suite stops the check early. A related test can establish that an edit was noticed, but a finding requires the full comparison.
 
 ## Sandbox
 
-The process that runs your code never has the API key. It has no network, a clean environment, no view of your home directory or of your checkout, and cannot write outside its copy. It uses `sandbox-exec` on macOS and `bwrap` on Linux. If the isolation cannot be proven at the start, the check stops. Tests that need the network, local servers on macOS, or files outside the repository fail in there and are left out of the comparison. See [SECURITY.md](SECURITY.md).
+Tests run in a fresh copy with a clean environment, without the API key, home directory or original checkout. An isolation probe runs first. Linux uses `bwrap` with a private loopback interface. On macOS, `sandbox-exec` blocks networking by default. If tests need a local server, `--allow-loopback` lets them **reach services listening on this machine**. See [SECURITY.md](SECURITY.md).
 
 ## Results so far
 
@@ -94,6 +95,7 @@ No maintainer was asked, and these are well-tested libraries. Expect different n
 
 - Python and pytest only. No Windows.
 - The AI looks at one change with limited context and proposes at most four edits. It will miss gaps.
-- "No change detected" covers the tests that can run in the sandbox. The report always gives the numbers.
+- Skipped and unreliable tests could still notice a break. Related files are estimated from the change, names and imports.
+- An unusually slow test can look stuck. The report names the active test when possible.
 
 MIT license. Questions and reports: [issues](https://github.com/algomix-ai/unnoticed/issues) or support@algomix.jp.
