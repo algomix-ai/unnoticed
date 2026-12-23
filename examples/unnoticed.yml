@@ -19,6 +19,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install . pytest # Adjust for your project's test dependencies.
-      - uses: algomix-ai/unnoticed@fc20f88164b644f7bdc96b0aabecf211316f382f # initial composite action
+      - uses: algomix-ai/unnoticed@v0.1.0
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

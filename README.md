@@ -76,7 +76,13 @@ The process that runs your code never has the API key. It has no network, a clea
 
 ## Results so far
 
-<!-- RESULTS -->
+Before the first release we ran it on 78 past commits of five popular Python projects (llm, sqlite-utils, typer, pydantic-settings, filelock).
+
+- 20 of the 78 changes got a finding, 27 findings in all. For each one, no test of the full suite that can run in the sandbox noticed.
+- Another AI model judged them blind, mixed with harmless edits as decoys. It rejected every decoy and called every finding a true gap: 13 serious, 11 worth a test, 3 barely worth it.
+- The wording of "serious" was tightened once, after the first 39 changes. The other 39 were used only for the final check: 12 findings, of which 1 was barely worth it.
+
+No maintainer was asked, and these are well-tested libraries. Expect different numbers in your project.
 
 ## Limits
 
