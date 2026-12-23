@@ -32,7 +32,7 @@ The library does not have this bug. It has no test that would stop somebody from
 Needs Python 3.10 or later, Git, and macOS or Linux with [bubblewrap](https://github.com/containers/bubblewrap) 0.8 or later (Ubuntu 24.04, Debian 12 or newer).
 
 ```sh
-pip install "unnoticed[propose] @ git+https://github.com/algomix-ai/unnoticed@v0.1.0"
+pip install "unnoticed[propose]"
 export ANTHROPIC_API_KEY=...
 
 cd your-project              # with the change committed
