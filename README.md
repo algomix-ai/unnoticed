@@ -2,13 +2,15 @@
 
 **Which serious breaks in this change would your tests not notice?**
 
+> Trial release. Works best on Linux, for example in GitHub Actions. Please tell us when it is wrong.
+
 `unnoticed` looks at one Git change in a Python project that uses pytest. An AI proposes a few small edits that would break the change. Each edit is applied alone in a throwaway copy, your tests run in a sandbox, and you see at most two serious edits that no test noticed.
 
 A real example, from a past commit of a popular CLI library:
 
 ```text
 ## Serious · `typer/_completion_shared.py`
-No change detected by 1372 stable tests (full suite).
+No change detected by 1372 stable tests (27 could not run reliably, 2 skipped).
 
 Break `Installing bash completion ignores the existing ~/.bashrc and
 rewrites the file with only the completion source line.`
@@ -17,7 +19,7 @@ Harm `Anyone who runs --install-completion permanently loses their aliases,
 PATH changes and other settings in ~/.bashrc.`
 ```
 
-The library does not have this bug. It has no test that would stop somebody from introducing it.
+The library does not have this bug. It has no test that would stop somebody from introducing it. (We repeated this one outside the sandbox: 1,614 tests pass with the edit.)
 
 ## What it is not
 
@@ -77,19 +79,24 @@ Tests run in a fresh copy with a clean environment, without the API key, home di
 
 ## Results so far
 
-Before the first release we ran it on past commits of five popular Python projects (llm, sqlite-utils, typer, pydantic-settings, filelock). For every finding shown, no test of the full suite that can run in the sandbox noticed the break. Another AI model then judged the findings blind, mixed with harmless edits as decoys. It rejected every decoy.
+This is a trial release. These are our own tests before it, all on past commits of public Python projects.
 
-| Changes | Findings shown | Serious | Worth a test | Barely worth it | Wrong |
+**Are the findings true?** We applied the edits to a normal checkout and ran the project's own suite outside the sandbox. In 159 findings from 24 projects, no test noticed any of them. As a control we broke the same files completely; that was noticed every time.
+
+This check mattered. An earlier version, on macOS, claimed that nothing noticed an edit to `requests` while 234 tests could not run in the sandbox. One of them would have noticed. Since then the tool answers "could not be decided" when too many tests cannot run.
+
+**Are they worth it?** Another AI model judged the serious findings blind, mixed with harmless edits as decoys. It rejected every decoy.
+
+| Projects | Findings | Serious | Worth a test | Barely worth it | Wrong |
 |---|---|---|---|---|---|
-| first 39 | 15 | 7 | 6 | 2 | 0 |
-| next 39, after one change to the wording | 12 | 6 | 5 | 1 | 0 |
-| 60 more, nothing changed | 11 | 5 | 5 | 1 | 0 |
+| 5 projects used during development, 138 changes | 38 | 18 | 16 | 4 | 0 |
+| 24 other projects | 26 | 15 | 10 | 1 | 0 |
 
-About one change in five got a finding. In the last row, 3 old changes could not be tested, because most of their tests no longer run with current dependencies.
+**Does it work out of the box?** On Linux, with default options, 19 of the 24 other projects could be decided, one of them only in part. (Two defects seen on the first 12 of them were fixed before this count; the last 12 were new to the tool, and 10 could be decided.) The other five got a reason instead: two have tests that open network connections and got stuck, one had too many tests that cannot run in the sandbox, two had test files that could not be loaded. macOS is weaker, because local servers are blocked there by default: an earlier version decided 7 of 12.
 
 Why only Claude for now? We tried GPT-6.3 Astra (through Codex, default effort) twice. With the same wording it found more true gaps, 28 on the second set, but 4 were barely worth it (14%, our limit is 10%). With one change to its wording it showed only 4 on the last set, all good, from two of the five projects, where we ask for three. This is about our wording, not a verdict on the model. OpenAI support is planned once it passes.
 
-No maintainer was asked, and these are well-tested libraries. Expect different numbers in your project.
+No maintainer was asked; both the proposals and the verdicts come from AI models. These are well-tested libraries. Expect different numbers in your project.
 
 ## Limits
 
