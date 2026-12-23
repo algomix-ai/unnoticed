@@ -76,13 +76,17 @@ The process that runs your code never has the API key. It has no network, a clea
 
 ## Results so far
 
-Before the first release we ran it on 78 past commits of five popular Python projects (llm, sqlite-utils, typer, pydantic-settings, filelock).
+Before the first release we ran it on past commits of five popular Python projects (llm, sqlite-utils, typer, pydantic-settings, filelock). For every finding shown, no test of the full suite that can run in the sandbox noticed the break. Another AI model then judged the findings blind, mixed with harmless edits as decoys. It rejected every decoy.
 
-- 20 of the 78 changes got a finding, 27 findings in all. For each one, no test of the full suite that can run in the sandbox noticed.
-- Another AI model judged them blind, mixed with harmless edits as decoys. It rejected every decoy and called every finding a true gap: 13 serious, 11 worth a test, 3 barely worth it.
-- The wording of "serious" was tightened once, after the first 39 changes. The other 39 were used only for the final check: 12 findings, of which 1 was barely worth it.
+| Changes | Findings shown | Serious | Worth a test | Barely worth it | Wrong |
+|---|---|---|---|---|---|
+| first 39 | 15 | 7 | 6 | 2 | 0 |
+| next 39, after one change to the wording | 12 | 6 | 5 | 1 | 0 |
+| 60 more, nothing changed | 11 | 5 | 5 | 1 | 0 |
 
-Why only Claude for now? We gave the same request for the last 39 changes to GPT-6.3 Astra (through Codex, default effort). It found more: 28 true gaps on 20 changes, against 12 on 10 changes for Claude Opus 5.6. But 4 of its 28 were judged barely worth it (14%, our limit is 10%), and 4 were judged serious, against 6 of 12 for Claude. The wording had been adjusted once on Claude's results and never on Astra's, so this is not a verdict on the models. OpenAI support is planned once it passes the same bar.
+About one change in five got a finding. In the last row, 3 old changes could not be tested, because most of their tests no longer run with current dependencies.
+
+Why only Claude for now? We tried GPT-6.3 Astra (through Codex, default effort) twice. With the same wording it found more true gaps, 28 on the second set, but 4 were barely worth it (14%, our limit is 10%). With one change to its wording it showed only 4 on the last set, all good, from two of the five projects, where we ask for three. This is about our wording, not a verdict on the model. OpenAI support is planned once it passes.
 
 No maintainer was asked, and these are well-tested libraries. Expect different numbers in your project.
 
