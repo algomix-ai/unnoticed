@@ -36,6 +36,10 @@ def cause(stderr):
 
 def main():
     env = os.environ
+    if not env["ANTHROPIC_API_KEY"].strip():
+        with open(env["GITHUB_OUTPUT"], "a") as outputs:
+            print("cause=The anthropic-api-key input is empty. Add the repository secret.", file=outputs)
+        return 1
     work = Path(env["WORK"])
     result = subprocess.run(
         [
