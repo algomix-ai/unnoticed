@@ -83,8 +83,11 @@ def render(report):
         lines.append("Omitted submodule " + literal(name))
     for name in report.get("generated_files", []):
         lines.append("Generated version file from installation or checkout " + literal(name))
-    for note in report["context_omissions"]:
-        lines.append("Proposal context omitted " + literal(note))
+    if report["context_omissions"]:
+        lines.append(
+            f"The AI saw the diff and part of the project; {len(report['context_omissions'])} parts were shortened "
+            "or left out for size (listed in the JSON report)."
+        )
     if "baseline" in report:
         b = report["baseline"]
         lines.append(
@@ -92,7 +95,9 @@ def render(report):
             f"{b['failed']} failed, {b['unstable']} unstable. Only stable passes compared."
         )
     if not report["checks"] and report["status"] == "checked":
-        lines.append("No proposals selected for checking.")
+        lines.append("**The AI proposed no serious break, so no tests were run.** This does not show that the tests are strong.")
+        if report["minor_hidden"]:
+            lines.append(f"{report['minor_hidden']} minor proposals were left out. Use --all to check them.")
     for row in report["checks"]:
         location = literal(f"{row['path']}:{row['line']}")
         if row["outcome"] == "not_exercised":
@@ -228,6 +233,7 @@ def execute(args):
         sandbox=not args.no_sandbox,
         context_omissions=data.get("context_omissions", []),
         submodules=project.submodules,
+        minor_hidden=len(data["findings"]) - len(items),
         checks=[],
         findings=[],
     )

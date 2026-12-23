@@ -279,13 +279,23 @@ def test_render():
             head="abc",
             dirty=False,
             sandbox=False,
-            context_omissions=[],
+            context_omissions=[], minor_hidden=2,
             status="checked",
             checks=[],
             findings=[item],
         )
     )
     assert all(t not in text for t in ["\x1b", "<img>", "@owner", "\n`"])
+
+
+def test_nothing_serious(repo):
+    commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
+    (repo.parent / "p.json").write_text(
+        json.dumps({"findings": [dict(proposal(), severity="minor")], "context_omissions": ["a.py (3 characters)"]})
+    )
+    cmd = [sys.executable, "-m", "unnoticed", "check", "--proposals", "../p.json"]
+    text = subprocess.run(cmd, cwd=repo, env=env(), capture_output=True, text=True, check=True).stdout
+    assert "no tests were run" in text and "1 minor" in text and "1 parts" in text and "a.py" not in text
 
 
 def test_flaky_baseline_and_retry(repo):
