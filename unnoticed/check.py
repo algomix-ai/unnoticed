@@ -132,7 +132,7 @@ def trial(sandbox, tree, suite=(), edit=None):
         if code or len(data) == 1:
             if loaded and b"unnoticed import control" in log:
                 return Result(Counter(), set(), set(), set(), "")
-            raise InterpreterExit(f"pytest exited without results (exit {code})")
+            raise InterpreterExit(f"pytest exited without results (exit {code}): {log[-600:]!a}")
         try:
             status, passed, failed, skipped, errors, cause = json.loads(data[1:])
         except ValueError as exc:

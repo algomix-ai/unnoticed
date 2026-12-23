@@ -59,7 +59,8 @@ _MAC = """
 (version 1)
 (deny default)
 (allow file-read* (subpath "/dev/fd"))
-(allow file-read-metadata (literal (param "PARENT")))
+(allow file-read-metadata (literal (param "PARENT"))
+    (literal "/var") (literal "/private/var") (literal "/private/var/db"))
 (allow process-fork process-exec file-map-executable sysctl-read)
 (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
 (allow signal process-info* (target same-sandbox))
@@ -67,7 +68,7 @@ _MAC = """
 (allow file-read* (literal "/") (literal "/private") (literal "/private/tmp")
     (subpath "/System/Library") (subpath "/usr/bin") (subpath "/usr/lib")
     (subpath "/usr/share") (subpath "/bin") (subpath "/sbin")
-    (literal "/private/etc/localtime") (literal "/dev/random")
+    (literal "/private/etc/localtime") (subpath "/private/var/db/timezone") (literal "/dev/random")
     (literal "/dev/urandom") (literal "/dev/zero"))
 (allow mach-lookup (global-name (param "TAG")))
 """
