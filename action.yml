@@ -1,0 +1,106 @@
+name: unnoticed
+description: Check whether pytest would notice serious breaks in a pull request
+inputs:
+  anthropic-api-key:
+    description: Anthropic API key (unavailable on fork pull requests)
+    required: false
+  python:
+    description: Python executable with the project's dependencies and pytest
+    default: python
+  model:
+    description: Anthropic model for proposals
+    default: claude-opus-5-6
+  time-limit:
+    description: Seconds shared by proposal and checking
+    default: '600'
+  pytest-args:
+    description: Extra pytest arguments
+    default: ''
+  fail-on-error:
+    description: Fail on tool errors (findings never fail the job)
+    default: 'false'
+  base:
+    description: Explicit comparison commit or local ref instead of the PR merge base
+    default: ''
+outputs:
+  findings:
+    description: Number of reported serious breaks (0 to 2)
+    value: ${{ steps.report.outputs.findings }}
+  status:
+    description: checked, partial, skipped or failed
+    value: ${{ steps.report.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve PR and prepare isolated tools
+      id: prepare
+      continue-on-error: true
+      shell: /bin/bash --noprofile --norc -ep {0}
+      env:
+        BASE: ${{ inputs.base }}
+      run: /usr/bin/python3 -I -S "$GITHUB_ACTION_PATH/action/prepare.py"
+
+    # No PATH lookup, shell startup files, site packages or secret in argv.
+    # Replace this process with propose, passing only its own environment.
+    - name: Propose breaks
+      id: propose
+      if: steps.prepare.outputs.ready == 'true'
+      continue-on-error: true
+      shell: /usr/bin/python3 -I -S {0}
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        MODEL: ${{ inputs.model }}
+        LIMIT: ${{ inputs.time-limit }}
+        WORK: ${{ steps.prepare.outputs.work }}
+        BASE: ${{ steps.prepare.outputs.base }}
+        HEAD: ${{ steps.prepare.outputs.head }}
+      run: |
+        import os
+        e = os.environ
+        work = e['WORK']
+        python = work + '/venv/bin/python'
+        args = [python, '-I', '-m', 'unnoticed', 'propose', '--model=' + e['MODEL'],
+                '--base', e['BASE'], '--head', e['HEAD'], '--time-limit=' + e['LIMIT'],
+                '--out', work + '/proposals.json']
+        with open(os.devnull, 'w') as sink:
+            os.dup2(sink.fileno(), 1)
+            os.dup2(sink.fileno(), 2)
+        os.execve(python, args, dict(HOME=work, PATH=os.defpath, LANG='en_US.UTF-8',
+                                     ANTHROPIC_API_KEY=e['ANTHROPIC_API_KEY']))
+
+    - name: Check in the sandbox
+      id: check
+      if: steps.propose.outcome == 'success'
+      continue-on-error: true
+      shell: /bin/bash --noprofile --norc -ep {0}
+      env:
+        WORK: ${{ steps.prepare.outputs.work }}
+        START: ${{ steps.prepare.outputs.start }}
+        BASE: ${{ steps.prepare.outputs.base }}
+        HEAD: ${{ steps.prepare.outputs.head }}
+        LIMIT: ${{ inputs.time-limit }}
+        TEST_PYTHON: ${{ inputs.python }}
+        PYTEST_ARGS: ${{ inputs.pytest-args }}
+      run: |
+        left=$(/usr/bin/python3 -I -S -c '
+        import os, time
+        elapsed = time.clock_gettime(time.CLOCK_MONOTONIC) - float(os.environ["START"])
+        print(float(os.environ["LIMIT"]) - elapsed)
+        ')
+        exec /usr/bin/env -i HOME="$WORK" PATH="$PATH" LANG=en_US.UTF-8 \
+          "$WORK/venv/bin/python" -I -m unnoticed check --python="$TEST_PYTHON" \
+          --base "$BASE" --head "$HEAD" --time-limit="$left" --pytest-args="$PYTEST_ARGS" \
+          --proposals "$WORK/proposals.json" --json "$WORK/report.json" \
+          --markdown "$WORK/report.md" >/dev/null 2>&1
+
+    - name: Report results
+      id: report
+      if: ${{ !cancelled() }}
+      shell: /bin/bash --noprofile --norc -ep {0}
+      env:
+        WORK: ${{ steps.prepare.outputs.work }}
+        REASON: ${{ steps.prepare.outputs.reason }}
+        PROPOSE: ${{ steps.propose.outcome }}
+        CHECK: ${{ steps.check.outcome }}
+        STRICT: ${{ inputs.fail-on-error }}
+      run: /usr/bin/python3 -I -S "$GITHUB_ACTION_PATH/action/report.py"

@@ -7,6 +7,7 @@ import sys
 import time
 import venv
 from pathlib import Path
+from runpy import run_path
 from types import SimpleNamespace
 
 import pytest
@@ -121,6 +122,26 @@ def editable(repo):
     (site / "widget.pth").write_text(str(repo / "src") + "\n")
     (site / "widget.py").write_text("raise RuntimeError('installed copy')\n")
     return str(env_dir / "bin/python")
+
+
+def test_pr_range_ignores_synthetic_merge(repo, monkeypatch):
+    revisions = run_path(str(ROOT / "action/prepare.py"))["revisions"]
+
+    def sha():
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+    common = sha()
+    git(repo, "checkout", "-b", "feature")
+    commit(repo, "def test_ok(): pass")
+    head = sha()
+    git(repo, "checkout", "main")
+    git(repo, "commit", "--allow-empty", "-m", "target advanced")
+    target = sha()
+    git(repo, "merge", "--no-ff", "-m", "synthetic merge", "feature")
+    monkeypatch.chdir(repo)
+    pr = {"head": {"sha": head}, "base": {"sha": target}}
+    assert revisions(pr, "") == (common, head)
+    assert revisions(pr, "HEAD^1") == (target, head)
 
 
 def test_check(repo):
