@@ -52,6 +52,10 @@ with os.fdopen(fd, 'w') as f:
 """
 
 
+class TooFewTests(RuntimeError):
+    pass
+
+
 def trial(sandbox, tree, suite=(), edit=None):
     remaining(sandbox.deadline)
     with tempfile.TemporaryDirectory(dir=tree.parent) as tmp, tempfile.TemporaryFile() as result:
@@ -109,7 +113,7 @@ def baseline(run):
         passed=stable.total(), skipped=len(skipped), failed=len(failed), unstable=len(unstable - skipped - failed)
     )
     if not stable or len(excluded) > stable.total():
-        raise RuntimeError(f"Too few tests ran reliably in the unbroken copy: {stats}")
+        raise TooFewTests(f"Too few tests ran reliably in the unbroken copy: {stats}")
     return stable, stats, {node.split("::")[0] for node in stable.keys() | excluded}
 
 
@@ -160,7 +164,15 @@ def evaluate(project, sandbox, tmp, items, report):
                 return trial(sandbox, tree, suite, edit)
 
             if suite not in cache:
-                cache[suite] = baseline(run)
+                try:
+                    cache[suite] = baseline(run)
+                except TooFewTests:
+                    if full:
+                        raise
+                    # The rest of the suite can still decide.
+                    cache[suite] = None
+            if cache[suite] is None:
+                continue
             stable, stats, collected = cache[suite]
             if name in collected:
                 raise ValueError("cannot edit a collected test")

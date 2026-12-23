@@ -332,6 +332,18 @@ def test_partial_coverage(repo):
     assert data["findings"][0]["scope"] == "related"
 
 
+def test_skipped_related_tests(repo):
+    (repo / "tests/test_total.py").write_text(
+        "from importlib import import_module\ndef test_total(): assert import_module('wid'+'get').price() == 12\n"
+    )
+    commit(repo, "import widget, pytest\ndef test_price(): pytest.skip()\n")
+    (repo / "tests/test_more.py").write_text("def test_a(): pass\ndef test_b(): pass\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "--amend", "-m", "change")
+    data = invoke(repo, proposal("return 12"), proposal())
+    assert [r["outcome"] for r in data["checks"]] == ["noticed", "survived"]
+
+
 def test_print_request(repo):
     commit(repo, "import widget\ndef test_price(): assert widget.price() == 12\n")
     (repo / "anthropic.py").write_text("raise RuntimeError('project imported')\n")
