@@ -27,9 +27,12 @@ def result():
         return "failed", 0, ERRORS.get(reason, ERRORS["setup"])
     if env["PROPOSE"] != "success":
         return "failed", 0, "Proposal failed. Check the Anthropic API key, model and time limit."
-    if env["CHECK"] != "success":
-        return "failed", 0, "Check failed. Verify sandbox support, pytest dependencies and time limit."
     work = Path(env["WORK"])
+    if env["CHECK"] != "success":
+        reason = "Check failed. Verify sandbox support, pytest dependencies and time limit."
+        details = work / "report.md"
+        # Written by the CLI renderer, so the cause is already sanitised.
+        return "failed", 0, reason, details.read_text(encoding="utf-8") if details.is_file() else ""
     report = json.loads((work / "report.json").read_bytes())
     if report["status"] not in ("checked", "partial"):
         return "failed", 0, "Unexpected check status."
@@ -37,16 +40,16 @@ def result():
 
 
 try:
-    status, count, message = result()
+    status, count, message, *details = result()
 except (OSError, ValueError, TypeError, KeyError):
-    status, count, message = "failed", 0, "Could not read the check results."
+    status, count, message, details = "failed", 0, "Could not read the check results.", []
 finally:
     if env["WORK"]:
         shutil.rmtree(env["WORK"], ignore_errors=True)
 
 if status == "failed":
     print("::warning::unnoticed failed. " + message)
-    message = "**unnoticed failed.** " + message
+    message = "\n\n".join(["**unnoticed failed.** " + message, *details])
 elif status == "skipped":
     message = "**unnoticed** " + message
 elif count:
